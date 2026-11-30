@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hladiny řek ČR</title>
+<meta name="description" content="Aktuální vodní stavy na tocích v ČR z otevřených dat ČHMÚ – nadstavy, podstavy, vyhledávání a mapa.">
+<meta name="theme-color" content="#0b3a53">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hladiny řek">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/*
+VOICE: klidný hlásný profil – věcné, čitelné, varování jen tam, kde opravdu je
+IDEA: vodočetná lať – stupnice s ryskami sucho / 1. / 2. / 3. SPA
+PICTURE: karty mimořádných stavů s vlastní malou vodočetnou latí
+COLOUR: říční modrá #0b3a53, ledová #e6f2f6, výstraha červená #d62839, sucho okrová #c77d0a
+TYPE / LAYOUT: Inter; nahoře mimořádné stavy, pod tím souhrn, pak hledání / mapa
+*/
+:root{color-scheme:light dark;
+--bg:light-dark(#f3f8fa,#0a1820);--card:light-dark(#ffffff,#10242f);--ink:light-dark(#0b2230,#e3eef3);
+--mut:light-dark(#557080,#8fa9b6);--line:light-dark(#d5e4ea,#1f3a48);--deep:#0b3a53;--river:light-dark(#1572a1,#4fb0dc);
+--hi:#d62839;--hi-bg:light-dark(#fde8ea,#3a1218);--lo:#c77d0a;--lo-bg:light-dark(#fff3dc,#33240a);--ok:light-dark(#1d7a54,#4cc38a);--nd:light-dark(#8a99a3,#6c808b)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
+button,input,select{font:inherit;color:inherit}
+header{background:var(--deep);color:#fff;padding:calc(14px + env(safe-area-inset-top)) max(4vw,16px) 14px;position:sticky;top:0;z-index:1000;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header h1{font-size:20px;margin:0;line-height:1.1;flex:1;display:flex;gap:10px;align-items:center}
+header h1 svg{flex:none}
+#upd{font-size:13px;opacity:.85}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-decoration:none;white-space:nowrap}
+.btn:focus-visible,input:focus-visible,select:focus-visible,.row:focus-visible,.alert:focus-visible{outline:3px solid var(--river);outline-offset:2px}
+header .btn{background:#ffffff1a;border-color:#ffffff40;color:#fff}
+.btn.pri{background:var(--river);border-color:var(--river);color:#fff}
+main{max-width:1240px;margin:0 auto;padding:18px max(4vw,16px) calc(40px + env(safe-area-inset-bottom))}
+h2{font-size:22px;margin:26px 0 12px;line-height:1.2}
+.sub{color:var(--mut);font-size:14px;margin:-6px 0 14px}
+#prog{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin:0 0 10px;display:none}
+#prog i{display:block;height:100%;width:0;background:var(--river);transition:width .2s}
+#msg{font-size:14px;color:var(--mut);min-height:20px}
+.err{background:var(--hi-bg);border:1px solid var(--hi);border-radius:12px;padding:14px 16px;margin:10px 0}
+.demo{background:var(--lo-bg);border:1px solid var(--lo);border-radius:12px;padding:10px 14px;margin:10px 0;font-weight:600}
+/* mimořádné stavy */
+#alerts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:14px}
+.alert{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:14px 16px;display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;cursor:pointer;text-align:left;width:100%}
+.alert.hi{border-color:var(--hi);animation:blinkHi 1.4s ease-in-out infinite}
+.alert.lo{border-color:var(--lo);animation:blinkLo 1.8s ease-in-out infinite}
+@keyframes blinkHi{50%{background:var(--hi-bg);box-shadow:0 0 0 4px #d6283933}}
+@keyframes blinkLo{50%{background:var(--lo-bg);box-shadow:0 0 0 4px #c77d0a33}}
+.alert h3{margin:0;font-size:17px;line-height:1.25}
+.alert .riv{color:var(--mut);font-size:14px}
+.alert .big{font-size:26px;font-weight:700;line-height:1.1;margin-top:6px;white-space:nowrap}
+.alert .info{font-size:14px;font-weight:600;margin-top:4px}
+.alert.hi .info{color:var(--hi)}.alert.lo .info{color:var(--lo)}
+.gauge{width:44px;height:128px}
+.allok{background:var(--card);border:2px solid var(--ok);border-radius:14px;padding:22px;display:flex;gap:16px;align-items:center;font-size:18px}
+.allok b{color:var(--ok)}
+/* souhrn */
+#stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.st{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;text-align:left}
+.st b{display:block;font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}
+.st span{font-size:13px;color:var(--mut)}
+.st.hi b{color:var(--hi)}.st.lo b{color:var(--lo)}.st.ok b{color:var(--ok)}.st.nd b{color:var(--nd)}
+#bar{display:flex;height:12px;border-radius:6px;overflow:hidden;margin:12px 0 2px;background:var(--line)}
+#bar i{display:block;height:100%}
+#spa{font-size:14px;color:var(--mut);margin-top:8px}
+/* hledání */
+.tabs{display:flex;gap:6px;margin:28px 0 12px;border-bottom:1px solid var(--line)}
+.tab{border:0;background:none;padding:10px 14px;min-height:44px;cursor:pointer;border-bottom:3px solid transparent;font-weight:600;color:var(--mut)}
+.tab[aria-selected=true]{color:var(--ink);border-color:var(--river)}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+#q{flex:1 1 260px;min-height:48px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:16px}
+select{min-height:48px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+#cnt{font-size:14px;color:var(--mut);margin:4px 0 8px}
+#list{display:flex;flex-direction:column;gap:6px}
+.row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer;text-align:left;width:100%;min-height:56px}
+.row .dot{width:12px;height:12px;border-radius:50%;background:var(--ok)}
+.row.hi{border-color:var(--hi);animation:blinkHi 1.4s infinite}.row.hi .dot{background:var(--hi)}
+.row.lo{border-color:var(--lo);animation:blinkLo 1.8s infinite}.row.lo .dot{background:var(--lo)}
+.row.nd .dot{background:var(--nd)}.row.nl .dot{background:var(--river)}
+.row .n{font-weight:600;line-height:1.25}.row .s{font-size:13px;color:var(--mut)}
+.row .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row .v small{display:block;font-size:12px;color:var(--mut)}
+.row.hi .v small{color:var(--hi);font-weight:600}.row.lo .v small{color:var(--lo);font-weight:600}
+#more{margin:10px auto;display:none}
+#map{height:min(70vh,620px);border-radius:14px;border:1px solid var(--line);z-index:0}
+.leaflet-popup-content{font:14px/1.4 Inter,system-ui,sans-serif}
+/* detail */
+dialog{border:0;border-radius:16px;padding:0;width:min(760px,100vw - 20px);max-height:calc(100dvh - 20px);background:var(--card);color:var(--ink);box-shadow:0 20px 60px #0008}
+dialog::backdrop{background:#0b2230b3}
+.dh{padding:16px 18px 6px;display:flex;gap:10px;align-items:flex-start}
+.dh h3{margin:0;font-size:22px;line-height:1.2;flex:1}
+.dh .riv{color:var(--mut);font-size:15px}
+.db{padding:6px 18px 18px}
+.badge{display:inline-block;padding:4px 10px;border-radius:999px;font-weight:700;font-size:14px;margin:6px 0}
+.badge.hi{background:var(--hi);color:#fff;animation:pulse 1.2s infinite}.badge.lo{background:var(--lo);color:#fff;animation:pulse 1.6s infinite}
+.badge.ok{background:var(--ok);color:#fff}.badge.nd,.badge.nl{background:var(--nd);color:#fff}
+@keyframes pulse{50%{opacity:.55}}
+.vals{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}
+.vals div{border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.vals b{display:block;font-size:22px;white-space:nowrap;font-variant-numeric:tabular-nums}.vals span{font-size:13px;color:var(--mut)}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0}
+td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.cur td{font-weight:700}
+.spark{width:100%;height:150px;display:block;margin:6px 0}
+.mapf{width:100%;height:300px;border:0;border-radius:12px;background:var(--line)}
+.mb{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+footer{color:var(--mut);font-size:13px;margin-top:36px;line-height:1.6}
+footer a{color:var(--river)}
+details{margin-top:10px}
+details input{width:100%;min-height:44px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);margin:6px 0}
+@media(prefers-reduced-motion:reduce){.alert.hi,.alert.lo,.row.hi,.row.lo,.badge{animation:none}.alert.hi,.row.hi{background:var(--hi-bg)}.alert.lo,.row.lo{background:var(--lo-bg)}}
+@media(max-width:600px){header h1{font-size:18px}#upd{order:3;width:100%}.alert .big{font-size:22px}.st b{font-size:24px}.dh h3{font-size:19px}.mapf{height:240px}}
+</style>
+</head>
+<body>
+<header>
+  <h1><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect x="12" y="2" width="8" height="28" rx="2" fill="#fff"/><g fill="#0b3a53"><rect x="12" y="7" width="5" height="2"/><rect x="12" y="13" width="5" height="2"/><rect x="12" y="19" width="5" height="2"/></g><path d="M0 22c4-3 8 3 12 0s8 3 12 0 6 2 8 0v10H0z" fill="#4fb0dc"/></svg>Hladiny řek ČR</h1>
+  <span id="upd">Načítám…</span>
+  <button class="btn" id="reload" type="button" aria-label="Obnovit data">⟳ Obnovit</button>
+</header>
+<main>
+  <div id="prog"><i></i></div>
+  <div id="msg" role="status"></div>
+  <div id="notice"></div>
+
+  <h2>Mimořádné stavy</h2>
+  <p class="sub">Až šest míst, kde hladina překročila stupeň povodňové aktivity, nebo klesla pod limit sucha. Klepnutím otevřete mapu.</p>
+  <div id="alerts"></div>
+
+  <h2>Celková analýza</h2>
+  <div id="stats"></div>
+  <div id="bar" aria-hidden="true"></div>
+  <div id="spa"></div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="t-list" aria-selected="true" type="button">Vyhledávání</button>
+    <button class="tab" role="tab" id="t-map" aria-selected="false" type="button">Mapa všech míst</button>
+  </div>
+  <section id="p-list">
+    <div class="tools">
+      <input id="q" type="search" placeholder="Hledat tok nebo místo, např. Vltava" autocomplete="off" aria-label="Hledat tok nebo místo">
+      <select id="f" aria-label="Filtr stavu">
+        <option value="all">Všechny stavy</option>
+        <option value="hi">Jen nadstav (SPA)</option>
+        <option value="lo">Jen podstav (sucho)</option>
+        <option value="ok">Jen normální</option>
+        <option value="nd">Bez dat</option>
+      </select>
+      <select id="sort" aria-label="Řazení">
+        <option value="sev">Řadit: závažnost</option>
+        <option value="riv">Řadit: tok</option>
+        <option value="name">Řadit: místo</option>
+      </select>
+    </div>
+    <div id="cnt"></div>
+    <div id="list"></div>
+    <button class="btn" id="more" type="button">Zobrazit další</button>
+  </section>
+  <section id="p-map" hidden><div id="map"></div></section>
+
+  <footer>
+    Zdroj dat: <a href="https://opendata.chmi.cz/hydrology/now/" rel="noopener">Český hydrometeorologický ústav – otevřená data</a> (CC BY 4.0). Jde o provozní, neověřená data; mohou být ovlivněna ledovými jevy, stavbami v korytě nebo chybou čidla. Oficiální výstrahy najdete na <a href="https://hydro.chmi.cz/hpps/" rel="noopener">hydro.chmi.cz</a>. Mapa: © OpenStreetMap.
+    <details><summary>Nastavení připojení</summary>
+      <p>Pokud prohlížeč nedovolí stáhnout data přímo z ČHMÚ, aplikace zkusí veřejné prostředníky (CORS proxy). Můžete zadat i vlastní – adresa, za kterou se připojí URL souboru.</p>
+      <label for="px">Vlastní proxy (prefix)</label>
+      <input id="px" placeholder="např. https://muj-worker.example.workers.dev/?url=">
+      <button class="btn" id="pxs" type="button">Uložit a načíst znovu</button>
+      <p id="mode"></p>
+    </details>
+  </footer>
+</main>
+
+<dialog id="dlg" aria-labelledby="dt">
+  <div class="dh"><div style="flex:1"><h3 id="dt"></h3><div class="riv" id="dr"></div></div><button class="btn" id="dx" type="button" aria-label="Zavřít">✕</button></div>
+  <div class="db" id="dbody"></div>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const params = new URLSearchParams(location.search);
+const BASE = (params.get('base') || 'https://opendata.chmi.cz/hydrology/now').replace(/\/$/,'');
+const META_URL = BASE + '/metadata/meta1.json';
+const DATA_URL = id => BASE + '/data/' + id + '.json';
+const STALE_H = 12;           // starší data = „bez aktuálních dat“
+const AUTO_MIN = 30;          // automatická obnova
+const LS = k => 'hladiny.' + k;
+const store = {get(k){try{return JSON.parse(localStorage.getItem(LS(k)))}catch(e){return null}},set(k,v){try{localStorage.setItem(LS(k),JSON.stringify(v))}catch(e){}}};
+
+const MODES = () => {
+  const m = [{n:'přímo z ČHMÚ', f:u=>u}];
+  const c = store.get('proxy'); if (c) m.unshift({n:'vlastní proxy', f:u=>c+encodeURIComponent(u)});
+  m.push({n:'proxy allorigins.win', f:u=>'https://api.allorigins.win/raw?url='+encodeURIComponent(u)});
+  m.push({n:'proxy codetabs.com', f:u=>'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(u)});
+  m.push({n:'proxy corsproxy.io', f:u=>'https://corsproxy.io/?url='+encodeURIComponent(u)});
+  return m;
+};
+let mode = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+const num = v => { if (v===null||v===undefined||v==='') return null; const n = Number(String(v).replace(',','.')); return Number.isFinite(n) ? n : null; };
+const fmt = (v,d=0) => v===null||v===undefined ? '–' : v.toLocaleString('cs-CZ',{maximumFractionDigits:d,minimumFractionDigits:0});
+const fmtT = d => d ? d.toLocaleString('cs-CZ',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}) : '–';
+
+async function getJSON(url, m, timeout=25000){
+  const ctl = new AbortController(); const t = setTimeout(()=>ctl.abort(), timeout);
+  try { const r = await fetch(m.f(url), {signal:ctl.signal, cache:'no-store'}); if (!r.ok) throw new Error('HTTP '+r.status); return JSON.parse(await r.text()); }
+  finally { clearTimeout(t); }
+}
+
+function parseMeta(raw){
+  const inner = raw?.data?.data ?? raw?.data ?? raw;
+  const head = (Array.isArray(inner.header) ? inner.header : String(inner.header).split(',')).map(h=>h.trim());
+  return inner.values.map(row => { const o = {}; head.forEach((h,i)=>o[h]=row[i]); return o; });
+}
+
+function stationFromMeta(o){
+  let lat = num(o.GEOGR1), lon = num(o.GEOGR2);
+  if (lat!==null && lon!==null && lat < 30 && lon > 30) [lat,lon] = [lon,lat];
+  return { id:o.objID, dbc:o.DBC, name:String(o.STATION_NAME||'').trim(), river:String(o.STREAM_NAME||'').trim(), lat, lon,
+    typ: String(o.SPA_TYP||'H').trim().toUpperCase().startsWith('Q') ? 'Q' : 'H',
+    lim: { H:{dry:num(o.DRYH),s1:num(o.SPA1H),s2:num(o.SPA2H),s3:num(o.SPA3H),s4:num(o.SPA4H)},
+           Q:{dry:num(o.DRYQ),s1:num(o.SPA1Q),s2:num(o.SPA2Q),s3:num(o.SPA3Q),s4:num(o.SPA4Q)} },
+    H:null,Q:null,T:null,dt:null,hist:null,state:'nd',level:null,sev:0 };
+}
+
+function applyData(s, raw){
+  const ts = raw?.objList?.[0]?.tsList || [];
+  for (const t of ts){
+    const id = t.tsConID, d = (t.tsData||[]).filter(x=>num(x.value)!==null);
+    if (!d.length) continue;
+    const last = d[d.length-1], v = num(last.value), when = new Date(last.dt);
+    if (id==='H'){ s.H=v; s.dt=when; s.hist=d.slice(-144).map(x=>[+new Date(x.dt), num(x.value)]); }
+    else if (id==='Q'){ s.Q=v; if(!s.dt) s.dt=when; s.qhist=d.slice(-144).map(x=>[+new Date(x.dt), num(x.value)]); }
+    else if (id==='TH'||id==='T'){ s.T=v; }
+  }
+}
+
+const LEVEL = {4:'Extrémní povodeň (Q50)',3:'3. SPA – ohrožení',2:'2. SPA – pohotovost',1:'1. SPA – bdělost','-1':'Podstav – pod limitem sucha',0:'Normální stav'};
+function classify(s){
+  s.state='nd'; s.level=null; s.sev=0; s.diff=null;
+  if (!s.dt || (Date.now()-s.dt) > STALE_H*3600e3) return;
+  let k = s.typ; if (s[k]===null) k = k==='H'?'Q':'H';
+  const v = s[k]; if (v===null) return;
+  s.k = k; const L = s.lim[k];
+  const has = [L.dry,L.s1,L.s2,L.s3].some(x=>x!==null);
+  const lv = [[4,L.s4],[3,L.s3],[2,L.s2],[1,L.s1]].find(([,t])=>t!==null && v>=t);
+  if (lv){ s.state='hi'; s.level=lv[0]; s.diff=v-lv[1]; s.sev = 100*lv[0] + Math.min(99, 100*(v-lv[1])/Math.max(Math.abs(lv[1]),1)); return; }
+  if (L.dry!==null && v < L.dry){ s.state='lo'; s.level=-1; s.diff=v-L.dry; s.sev = 50 + Math.min(49, 100*(L.dry-v)/Math.max(Math.abs(L.dry),1)); return; }
+  s.state = has ? 'ok' : 'nl'; s.level = 0;
+}
+const unit = k => k==='Q' ? 'm³/s' : 'cm';
+const valTxt = s => s.k==='Q' ? fmt(s.Q,2)+' m³/s' : fmt(s.H)+' cm';
+function infoTxt(s){
+  if (s.state==='hi') return `Nadstav: ${LEVEL[s.level]} (+${fmt(s.diff, s.k==='Q'?2:0)} ${unit(s.k)})`;
+  if (s.state==='lo') return `Podstav: ${fmt(-s.diff, s.k==='Q'?2:0)} ${unit(s.k)} pod limitem sucha`;
+  if (s.state==='nd') return 'Bez aktuálních dat';
+  if (s.state==='nl') return 'Bez stanovených limitů';
+  return 'Normální stav';
+}
+
+let ST = [], loading = false, demo = false;
+
+function gaugeSVG(s){
+  const L = s.lim[s.k||'H'], v = s.k==='Q'?s.Q:s.H;
+  const marks = [['dry',L.dry,'#c77d0a'],['1',L.s1,'#e9a23b'],['2',L.s2,'#e0592a'],['3',L.s3,'#d62839']].filter(m=>m[1]!==null);
+  const vals = marks.map(m=>m[1]).concat([v]); let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi-lo)*.15 || Math.abs(hi)*.2 || 10; lo-=pad; hi+=pad;
+  const y = x => 120 - (x-lo)/(hi-lo)*112;
+  const wl = y(v), col = s.state==='hi'?'#d62839':'#c77d0a';
+  return `<svg class="gauge" viewBox="0 0 44 128" aria-hidden="true"><rect x="8" y="4" width="16" height="120" rx="3" fill="none" stroke="currentColor" stroke-opacity=".25"/>
+  <rect x="8" y="${wl.toFixed(1)}" width="16" height="${(124-wl).toFixed(1)}" rx="2" fill="${col}" fill-opacity=".85"/>
+  ${marks.map(m=>`<line x1="4" x2="30" y1="${y(m[1]).toFixed(1)}" y2="${y(m[1]).toFixed(1)}" stroke="${m[2]}" stroke-width="2"/><text x="32" y="${(y(m[1])+4).toFixed(1)}" font-size="10" fill="${m[2]}" font-weight="700">${m[0]==='dry'?'S':m[0]}</text>`).join('')}</svg>`;
+}
+
+function renderAlerts(){
+  const ab = ST.filter(s=>s.state==='hi'||s.state==='lo').sort((a,b)=>b.sev-a.sev).slice(0,6);
+  const box = $('alerts');
+  if (!ST.length){ box.innerHTML=''; return; }
+  if (!ab.length){
+    box.style.display='block';
+    box.innerHTML = `<div class="allok"><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" stroke-width="3"/><path d="M12 21l6 6 11-13" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg><div><b>Vše na standardní hladině.</b><br>Žádné měřené místo nyní nepřekračuje stupeň povodňové aktivity ani neklesá pod limit sucha.</div></div>`;
+    return;
+  }
+  box.style.display='';
+  box.innerHTML = ab.map(s=>`<button class="alert ${s.state}" data-id="${esc(s.id)}" type="button">${gaugeSVG(s)}<div>
+    <h3>${esc(s.name)}</h3><div class="riv">${esc(s.river)}</div>
+    <div class="big">${esc(valTxt(s))}</div><div class="info">⚠ ${esc(infoTxt(s))}</div>
+    <div class="riv">${esc(fmtT(s.dt))}</div></div></button>`).join('');
+}
+
+function renderStats(){
+  const c = {all:ST.length,hi:0,lo:0,ok:0,nd:0,nl:0}, spa={1:0,2:0,3:0,4:0};
+  ST.forEach(s=>{c[s.state]++; if(s.state==='hi') spa[s.level]++;});
+  const tile = (cls,f,v,t)=>`<button class="st ${cls}" data-f="${f}" type="button"><b>${fmt(v)}</b><span>${t}</span></button>`;
+  $('stats').innerHTML = tile('', 'all', c.all, 'měřených míst celkem')
+    + tile('hi','hi',c.hi,'míst s nadstavem') + tile('lo','lo',c.lo,'míst s podstavem')
+    + tile('ok','ok',c.ok+c.nl,'v normálu') + tile('nd','nd',c.nd,'bez dostupných dat');
+  const seg = [[c.hi,'var(--hi)'],[c.lo,'var(--lo)'],[c.ok+c.nl,'var(--ok)'],[c.nd,'var(--nd)']];
+  $('bar').innerHTML = c.all ? seg.map(([n,col])=>`<i style="width:${(100*n/c.all).toFixed(2)}%;background:${col}"></i>`).join('') : '';
+  $('spa').textContent = c.all ? `Nadstav podle stupně: 1. SPA ${spa[1]}, 2. SPA ${spa[2]}, 3. SPA ${spa[3]}, nad Q50 ${spa[4]}. Z míst v normálu nemá ${c.nl} stanovené limity, nelze u nich tedy nadstav ani podstav posoudit.` : '';
+}
+
+let shown = 60;
+function filtered(){
+  const q = norm($('q').value.trim()), f = $('f').value, so = $('sort').value;
+  let r = ST.filter(s => (!q || norm(s.river+' '+s.name).includes(q)) && (f==='all' || s.state===f || (f==='ok' && s.state==='nl')));
+  const cmp = (a,b)=>a.localeCompare(b,'cs');
+  if (so==='riv') r.sort((a,b)=>cmp(a.river,b.river)||cmp(a.name,b.name));
+  else if (so==='name') r.sort((a,b)=>cmp(a.name,b.name));
+  else { const o={hi:0,lo:1,ok:2,nl:3,nd:4}; r.sort((a,b)=>o[a.state]-o[b.state]||b.sev-a.sev||cmp(a.river,b.river)||cmp(a.name,b.name)); }
+  return r;
+}
+function renderList(reset){
+  if (reset) shown = 60;
+  const r = filtered(), q = $('q').value.trim();
+  $('cnt').textContent = ST.length ? (q ? `Nalezeno ${r.length} měřených míst pro „${q}“` : `${r.length} měřených míst`) : '';
+  $('list').innerHTML = r.slice(0,shown).map(s=>`<button class="row ${s.state}" data-id="${esc(s.id)}" type="button"><span class="dot"></span>
+    <span><span class="n">${esc(s.name)}</span><br><span class="s">${esc(s.river)}</span></span>
+    <span class="v">${s.state==='nd'?'–':esc(s.H!==null?fmt(s.H)+' cm':valTxt(s))}<small>${esc(s.state==='ok'||s.state==='nl' ? (s.Q!==null? fmt(s.Q,2)+' m³/s':'') : infoTxt(s).replace(/^(Nadstav|Podstav): /,''))}</small></span></button>`).join('')
+    || (ST.length ? '<p>Nic nenalezeno. Zkuste jiný název toku nebo místa.</p>' : '');
+  $('more').style.display = r.length > shown ? 'inline-flex' : 'none';
+}
+
+let map, layer;
+function renderMap(){
+  if (typeof L === 'undefined'){ $('map').innerHTML = '<p style="padding:20px">Mapu se nepodařilo načíst (chybí připojení k internetu).</p>'; return; }
+  if (!map){
+    map = L.map('map',{preferCanvas:true}).setView([49.8,15.5],7);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap'}).addTo(map);
+  }
+  if (layer) layer.remove();
+  layer = L.layerGroup().addTo(map);
+  const col = {hi:'#d62839',lo:'#c77d0a',ok:'#1d7a54',nl:'#1572a1',nd:'#8a99a3'};
+  [...ST].sort((a,b)=>({nd:0,nl:1,ok:2,lo:3,hi:4}[a.state])-({nd:0,nl:1,ok:2,lo:3,hi:4}[b.state])).forEach(s=>{
+    if (s.lat===null||s.lon===null) return;
+    const big = s.state==='hi'||s.state==='lo';
+    L.circleMarker([s.lat,s.lon],{radius:big?9:5,color:'#fff',weight:big?2:1,fillColor:col[s.state],fillOpacity:.95})
+      .on('click',()=>openDetail(s.id)).bindTooltip(`${esc(s.river)} – ${esc(s.name)}: ${esc(s.state==='nd'?'bez dat':valTxt(s))}`).addTo(layer);
+  });
+  setTimeout(()=>map.invalidateSize(),50);
+}
+
+function spark(s){
+  const h = s.k==='Q' ? s.qhist : s.hist; if (!h || h.length<2) return '';
+  const L = s.lim[s.k||'H'], W=700, H=150, P=6;
+  const ref = [['Sucho',L.dry,'#c77d0a'],['1. SPA',L.s1,'#e9a23b'],['2. SPA',L.s2,'#e0592a'],['3. SPA',L.s3,'#d62839']].filter(r=>r[1]!==null);
+  const vs = h.map(p=>p[1]); let lo=Math.min(...vs), hi=Math.max(...vs);
+  ref.forEach(r=>{ if (r[1] > hi && r[1]-hi < (hi-lo+10)*1.5) hi=r[1]; if (r[1] < lo && lo-r[1] < (hi-lo+10)*1.5) lo=r[1]; });
+  const pad=(hi-lo)*.1||5; lo-=pad; hi+=pad;
+  const t0=h[0][0], t1=h[h.length-1][0]||t0+1;
+  const X=t=>P+(t-t0)/(t1-t0||1)*(W-2*P), Y=v=>H-P-(v-lo)/(hi-lo)*(H-2*P);
+  const d = h.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join('');
+  const lines = ref.filter(r=>r[1]>=lo&&r[1]<=hi).map(r=>`<line x1="0" x2="${W}" y1="${Y(r[1]).toFixed(1)}" y2="${Y(r[1]).toFixed(1)}" stroke="${r[2]}" stroke-dasharray="6 4"/><text x="${W-4}" y="${(Y(r[1])-4).toFixed(1)}" text-anchor="end" font-size="13" fill="${r[2]}" font-weight="600">${r[0]}</text>`).join('');
+  return `<div class="s">Průběh za posledních 24 h (${s.k==='Q'?'průtok':'vodní stav'}): min ${fmt(Math.min(...vs),s.k==='Q'?2:0)}, max ${fmt(Math.max(...vs),s.k==='Q'?2:0)} ${unit(s.k)}</div>
+  <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Graf průběhu"><path d="${d} L${X(t1).toFixed(1)} ${H} L${P} ${H}Z" fill="var(--river)" fill-opacity=".12"/>${lines}<path d="${d}" fill="none" stroke="var(--river)" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function openDetail(id){
+  const s = ST.find(x=>x.id===id); if (!s) return;
+  $('dt').textContent = s.name; $('dr').textContent = s.river + (s.dbc ? ' · stanice č. '+s.dbc : '');
+  const k = s.k || s.typ, L = s.lim[k];
+  const rows = [['Limit sucha',L.dry,-1],['1. SPA – bdělost',L.s1,1],['2. SPA – pohotovost',L.s2,2],['3. SPA – ohrožení',L.s3,3],['Q50 (50letá voda)',L.s4,4]];
+  const g = s.lat!==null ? `${s.lat},${s.lon}` : '';
+  $('dbody').innerHTML = `<span class="badge ${s.state}">${s.state==='hi'||s.state==='lo'?'⚠ ':''}${esc(infoTxt(s))}</span>
+  <div class="vals"><div><b>${esc(fmt(s.H))} cm</b><span>vodní stav</span></div><div><b>${esc(fmt(s.Q,2))} m³/s</b><span>průtok</span></div><div><b>${esc(fmt(s.T,1))} °C</b><span>teplota vody</span></div><div><b style="font-size:17px">${esc(fmtT(s.dt))}</b><span>poslední měření</span></div></div>
+  ${spark(s)}
+  <table><thead><tr><th>Limit (hodnoceno podle ${k==='Q'?'průtoku':'vodního stavu'})</th><th class="r">${unit(k)}</th></tr></thead><tbody>
+  ${rows.map(r=>`<tr class="${s.level===r[2]?'cur':''}"><td>${r[0]}</td><td class="r">${esc(fmt(r[1],k==='Q'?2:0))}</td></tr>`).join('')}</tbody></table>
+  ${g ? `<iframe class="mapf" loading="lazy" title="Mapa místa" referrerpolicy="no-referrer-when-downgrade" src="https://maps.google.com/maps?q=${encodeURIComponent(g)}&z=13&output=embed"></iframe>
+  <div class="mb"><a class="btn pri" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(g)}" target="_blank" rel="noopener">Otevřít v Google Maps</a>
+  <a class="btn" href="https://mapy.com/fnc/v1/showmap?mapset=outdoor&center=${s.lon},${s.lat}&zoom=14&marker=true" target="_blank" rel="noopener">Otevřít v Mapy.com</a></div>` : '<p>U tohoto místa chybí souřadnice.</p>'}`;
+  const d = $('dlg'); if (d.showModal) d.showModal(); else d.setAttribute('open','');
+}
+
+function renderAll(){ renderAlerts(); renderStats(); renderList(true); if (!$('p-map').hidden) renderMap(); }
+
+function setProg(p){ $('prog').style.display = p===null?'none':'block'; $('prog').firstElementChild.style.width = (p||0)*100+'%'; }
+
+async function findMode(){
+  const errs = [];
+  for (const m of MODES()){
+    try { $('msg').textContent = `Připojuji se k ČHMÚ (${m.n})…`; const raw = await getJSON(META_URL, m, 20000); return {m, raw}; }
+    catch(e){ errs.push(m.n+': '+e.message); }
+  }
+  throw new Error(errs.join('; '));
+}
+
+// 1) Souhrnný soubor připravený serverem (GitHub Actions) – jeden dotaz, bez omezení prohlížeče
+async function loadBundle(){
+  if (!location.protocol.startsWith('http') || params.get('base')) return false;
+  let b;
+  try { const r = await fetch('data/latest.json?t='+Date.now(), {cache:'no-store'}); if (!r.ok) return false; b = await r.json(); }
+  catch(e){ return false; }
+  if (!b || !Array.isArray(b.meta)) return false;
+  const T = t => typeof t === 'number' ? t*60e3 : +new Date(t); const pts = a => (a||[]).map(([t,v])=>[T(t), v]);
+  const list = b.meta.map(stationFromMeta);
+  for (const s of list){
+    const d = b.data?.[s.id] || {};
+    if (d.H?.length){ s.hist = pts(d.H); s.H = d.H[d.H.length-1][1]; s.dt = new Date(T(d.H[d.H.length-1][0])); }
+    if (d.Q?.length){ s.qhist = pts(d.Q); s.Q = d.Q[d.Q.length-1][1]; if (!s.dt) s.dt = new Date(T(d.Q[d.Q.length-1][0])); }
+    if (d.T) s.T = d.T[1];
+    classify(s);
+  }
+  ST = list; const g = new Date(b.generated);
+  $('upd').textContent = 'Data ČHMÚ k ' + fmtT(g);
+  $('mode').textContent = 'Aktuální připojení: souhrnný soubor na serveru aplikace (aktualizace každých 30 min)';
+  if (Date.now() - g > 3*3600e3) $('notice').innerHTML = `<div class="demo">Data jsou starší než 3 hodiny (stažena ${esc(fmtT(g))}). Automatická aktualizace na serveru se možná zastavila.</div>`;
+  store.set('cache', {t:+g, st:ST.map(s=>({...s, dt:s.dt?+s.dt:null}))});
+  $('msg').textContent = ''; renderAll(); return true;
+}
+
+let lastErr = '';
+async function load(){
+  if (loading) return; loading = true; demo = false; $('notice').innerHTML=''; setProg(0.02);
+  try {
+    $('msg').textContent = 'Načítám data…';
+    if (await loadBundle()) return;
+    const {m, raw} = await findMode(); mode = m; $('mode').textContent = 'Aktuální připojení: '+m.n;
+    const list = parseMeta(raw).filter(o=>o.objID).map(stationFromMeta);
+    const conc = m.n.startsWith('přímo') ? 12 : 4; let done = 0, i = 0;
+    $('msg').textContent = `Načítám data z ${list.length} měřených míst…`;
+    const worker = async () => { while (i < list.length){ const s = list[i++];
+      for (let a=0; a<2; a++){ try { applyData(s, await getJSON(DATA_URL(s.id), mode)); break; } catch(e){ if (a) s.err = e.message; } }
+      classify(s); done++; if (done % 10 === 0){ setProg(done/list.length); $('msg').textContent = `Načteno ${done} z ${list.length} míst…`; } } };
+    await Promise.all(Array.from({length:conc}, worker));
+    const got = list.filter(s=>s.dt).length;
+    if (got < list.length*0.1) throw new Error(`seznam stanic se stáhl (${m.n}), ale data stanic ne – načteno jen ${got} z ${list.length} (${list.find(s=>s.err)?.err||'neznámá chyba'})`);
+    ST = list; const now = new Date();
+    store.set('cache', {t:+now, st:ST.map(s=>({...s, dt:s.dt?+s.dt:null}))});
+    $('upd').textContent = 'Aktualizováno ' + fmtT(now); $('msg').textContent = '';
+    renderAll();
+  } catch(e){
+    lastErr = e.message; const c = store.get('cache');
+    $('notice').innerHTML = `<div class="err"><b>Nepodařilo se stáhnout aktuální data z ČHMÚ.</b><br>${c?'Zobrazuji poslední uložená data. ':''}Zkontrolujte připojení k internetu a zkuste to znovu, Spolehlivé řešení je umístit aplikaci na GitHub Pages podle souboru NAVOD.txt – pak si data stahuje server a prohlížeč žádná omezení neřeší.
+      <details><summary>Technické podrobnosti</summary><code>${esc(lastErr)}</code></details>
+      <div class="mb"><button class="btn pri" type="button" id="retry">Zkusit znovu</button><button class="btn" type="button" id="demo">Ukázat s ukázkovými daty</button></div></div>`;
+    $('msg').textContent = '';
+    if (c && !ST.length){ ST = c.st.map(s=>({...s, dt:s.dt?new Date(s.dt):null})); ST.forEach(classify); $('upd').textContent = 'Uložená data z ' + fmtT(new Date(c.t)); renderAll(); }
+    else if (!ST.length) $('upd').textContent = 'Bez dat';
+  } finally { loading = false; setProg(null); }
+}
+
+function loadDemo(){
+  demo = true; const R=['Vltava','Labe','Morava','Odra','Ohře','Sázava','Berounka','Svratka','Jizera','Otava','Lužnice','Dyje'];
+  let seed = 7; const rnd = () => (seed = (seed*16807)%2147483647)/2147483647;
+  ST = Array.from({length:120},(_,i)=>{ const r=R[i%R.length]; const base=60+rnd()*140;
+    const s = stationFromMeta({objID:'demo-'+i, DBC:String(i), STATION_NAME:'Ukázkové místo '+(i+1), STREAM_NAME:r, GEOGR1:48.7+rnd()*2.2, GEOGR2:12.4+rnd()*6.2, SPA_TYP:'H',
+      DRYH:Math.round(base*.55), SPA1H:Math.round(base*1.6), SPA2H:Math.round(base*1.9), SPA3H:Math.round(base*2.2)});
+    const x = rnd(); const v = i<3 ? base*(1.65+i*.27) : i<6 ? base*(.3+rnd()*.2) : i%17===0 ? null : base*(.75+x*.6);
+    if (v!==null){ const t0 = Date.now()-24*3600e3; s.hist = Array.from({length:145},(_,j)=>[t0+j*600e3, Math.round(v*(.9+.1*j/144)+Math.sin(j/9)*3)]); s.H = s.hist[144][1]; s.Q = +(s.H/8).toFixed(2); s.T = 4+rnd()*3; s.dt = new Date(); }
+    classify(s); return s; });
+  $('notice').innerHTML = '<div class="demo">Zobrazena UKÁZKOVÁ data – nejde o skutečná měření. Pro skutečná data klepněte na Obnovit.</div>';
+  $('upd').textContent = 'Ukázková data'; renderAll();
+}
+
+$('reload').onclick = load;
+$('notice').addEventListener('click', e => { if (e.target.id==='retry') load(); if (e.target.id==='demo') loadDemo(); });
+$('q').addEventListener('input', () => renderList(true));
+$('f').onchange = () => renderList(true); $('sort').onchange = () => renderList(true);
+$('more').onclick = () => { shown += 100; renderList(false); };
+$('stats').addEventListener('click', e => { const b = e.target.closest('.st'); if (!b) return; $('f').value = b.dataset.f; $('q').value=''; selTab('list'); renderList(true); $('t-list').scrollIntoView({behavior:'smooth'}); });
+document.addEventListener('click', e => { const b = e.target.closest('.alert,.row'); if (b && b.dataset.id) openDetail(b.dataset.id); });
+$('dx').onclick = () => $('dlg').close ? $('dlg').close() : $('dlg').removeAttribute('open');
+$('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').close(); });
+function selTab(t){ $('t-list').setAttribute('aria-selected', t==='list'); $('t-map').setAttribute('aria-selected', t==='map'); $('p-list').hidden = t!=='list'; $('p-map').hidden = t!=='map'; if (t==='map') renderMap(); }
+$('t-list').onclick = () => selTab('list'); $('t-map').onclick = () => selTab('map');
+$('px').value = store.get('proxy') || '';
+$('pxs').onclick = () => { store.set('proxy', $('px').value.trim() || null); load(); };
+setInterval(() => { if (!demo && document.visibilityState==='visible') load(); }, AUTO_MIN*60e3);
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});
+load();
+}
+</script>
+</body>
+</html>

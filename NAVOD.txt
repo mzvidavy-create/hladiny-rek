@@ -1,0 +1,46 @@
+HLADINY ŘEK ČR – jak aplikaci zprovoznit
+=========================================
+
+PROČ SAMOTNÝ SOUBOR index.html NENAČÍTÁ DATA
+Prohlížeč z bezpečnostních důvodů nedovolí webové stránce stahovat data ze
+serveru ČHMÚ (tzv. CORS). Veřejní „prostředníci“ zase zablokují stovky dotazů
+najednou. Řešení: data stahuje server (GitHub, zdarma) každých 30 minut a
+aplikace si od něj vezme jediný připravený soubor. Funguje to pak na PC i v telefonu.
+
+ZPROVOZNĚNÍ NA GITHUBU (jednou, cca 10 minut, vše v prohlížeči)
+1. Založte si zdarma účet na https://github.com (pokud ho nemáte).
+2. Vpravo nahoře „+“ → „New repository“.
+   Název: hladiny-rek, zvolte „Public“, nic dalšího nezaškrtávejte → „Create repository“.
+3. Na stránce nového repozitáře klikněte na odkaz „uploading an existing file“.
+   Přetáhněte do okna CELÝ OBSAH rozbalené složky hladiny-rek, tedy i složky
+   „.github“ a „scripts“ (nejde-li přetáhnout složka, otevřete ji a přetáhněte
+   všechny soubory i podsložky najednou; na Macu skryté složky zobrazíte Cmd+Shift+.).
+   Dole klikněte „Commit changes“.
+   Kontrola: v repozitáři musí být vidět složka .github/workflows se souborem aktualizace.yml.
+4. Záložka „Settings“ → vlevo „Pages“ → v poli „Source“ vyberte „GitHub Actions“.
+5. Záložka „Actions“ → vlevo „Aktualizace dat ČHMÚ“ → vpravo „Run workflow“ → „Run workflow“.
+   Za 1–3 minuty se objeví zelená fajfka. (První automatický běh hned po nahrání
+   může skončit červeně, protože Pages ještě nebyly zapnuté – to nevadí.)
+6. Aplikace běží na adrese:  https://VASE-JMENO.github.io/hladiny-rek/
+   Odkaz najdete i v Settings → Pages.
+
+DO TELEFONU A NA PC JAKO APLIKACE
+   Android (Chrome): otevřete adresu → menu ⋮ → „Přidat na plochu“ / „Instalovat aplikaci“
+   iPhone (Safari): otevřete adresu → Sdílet → „Přidat na plochu“
+   PC (Chrome/Edge): ikona „Instalovat“ v adresním řádku
+   Bez signálu aplikace ukáže poslední stažená data.
+
+JAK APLIKACE HODNOTÍ STAV
+   - Nadstav = hladina (nebo průtok, podle toho, čím ČHMÚ u stanice stupně určuje)
+     dosáhla 1., 2. nebo 3. stupně povodňové aktivity, případně 50leté vody.
+   - Podstav = hodnota je pod limitem sucha stanoveným ČHMÚ.
+   - Bez dat = stanice neposlala platné měření za posledních 12 hodin.
+   - Místa bez stanovených limitů nelze posoudit, počítají se do normálu.
+
+KDYŽ NĚCO NEJDE
+   - Aplikace hlásí, že data jsou stará: na GitHubu v záložce Actions zkontrolujte,
+     zda běhy končí zeleně; případně spusťte „Run workflow“ ručně.
+   - GitHub plánované běhy někdy o pár minut zpozdí, to je normální.
+
+Data jsou provozní a neověřená (mohou je ovlivnit led, stavby v korytě, chyba čidla).
+Oficiální výstrahy: https://hydro.chmi.cz/hpps/   Zdroj dat: ČHMÚ, CC BY 4.0

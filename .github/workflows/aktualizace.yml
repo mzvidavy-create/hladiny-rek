@@ -1,0 +1,48 @@
+name: Aktualizace dat ČHMÚ
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"     # každých 30 minut
+  workflow_dispatch:            # ruční spuštění tlačítkem „Run workflow“
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Stáhnout data ČHMÚ
+        run: |
+          mkdir -p site
+          cp index.html sw.js manifest.webmanifest icon.svg icon-192.png icon-512.png site/
+          python scripts/fetch.py site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Udržet plánované spouštění aktivní
+        # GitHub vypne plánované úlohy po 60 dnech bez commitu – jednou za 50 dní se proto udělá prázdný commit.
+        run: |
+          last=$(git log -1 --format=%ct); now=$(date +%s)
+          if [ $((now-last)) -gt 4320000 ]; then
+            git config user.name "github-actions[bot]"; git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "Udržovací commit" && git push
+          fi
